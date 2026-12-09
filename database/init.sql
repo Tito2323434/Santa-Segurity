@@ -1,0 +1,11 @@
+-- SANTA SECURITY (CODEX MARKET) — PostgreSQL Database Initialization Reference
+-- Prisma manages schema and migrations in ../backend/prisma/schema.prisma
+-- and ../backend/prisma/migrations/.
+--
+-- To initialize a fresh PostgreSQL database:
+--   cd backend
+--   npx prisma migrate deploy
+--   npx prisma db seed
+--
+-- Extensions recommended for production PostgreSQL 16+:
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";

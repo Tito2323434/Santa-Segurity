@@ -1,0 +1,477 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+  OPERATOR
+  AUDITOR
+}
+
+enum ClientStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  DEPRECATED
+}
+
+enum LicenseType {
+  TRIAL
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  PERMANENT
+}
+
+enum LicenseStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+  REVOKED
+  EXPIRED
+}
+
+enum ActivationStatus {
+  ONLINE
+  OFFLINE
+  BLOCKED
+  DEACTIVATED
+}
+
+enum LicenseAction {
+  CREATED
+  ACTIVATED
+  DEACTIVATED
+  SUSPENDED
+  REACTIVATED
+  REVOKED
+  RENEWED
+  IP_ADDED
+  IP_CHANGED
+  IP_REMOVED
+  EXPIRATION_CHANGED
+  PRODUCT_CHANGED
+  UPDATED
+}
+
+enum SigningKeyStatus {
+  ACTIVE
+  VERIFY_ONLY
+  RETIRED
+}
+
+enum DenyPolicy {
+  STRICT
+  WARN_ONLY
+}
+
+enum SecurityEventType {
+  INVALID_KEY
+  UNAUTHORIZED_IP
+  EXPIRED_LICENSE
+  SUSPENDED_LICENSE
+  REVOKED_LICENSE
+  PRODUCT_MISMATCH
+  MAX_SERVERS_EXCEEDED
+  TAMPER_DETECTED
+  AUTH_ERROR
+  REPLAY_ATTEMPT
+  RATE_LIMITED
+  SUSPICIOUS_EVENT
+  REJECTED_CHECK
+}
+
+enum SecuritySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AuditCategory {
+  ACTIVATION
+  DEACTIVATION
+  IP_CHANGE
+  LICENSE_MOD
+  BLOCK
+  API_QUERY
+  INTEGRITY_ALERT
+  ADMIN_AUTH
+  SETTINGS
+  CODEX_MARKET
+}
+
+enum ActorType {
+  ADMIN
+  MTA_SERVER
+  SYSTEM
+  CODEX_WEBHOOK
+}
+
+enum CodexOrderStatus {
+  PENDING
+  COMPLETED
+  REFUNDED
+  CANCELLED
+}
+
+model AdminUser {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  username         String    @unique
+  passwordHash     String
+  role             AdminRole @default(ADMIN)
+  isActive         Boolean   @default(true)
+  twoFactorEnabled Boolean   @default(false)
+  twoFactorSecret  String?
+  lastLoginAt      DateTime?
+  lastLoginIp      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  sessions        AdminSession[]
+  loginLogs       AdminLoginLog[]
+  licenseHistory  LicenseHistory[]
+  resolvedEvents  SecurityEvent[]
+  authorizedIps   AuthorizedIp[]
+  updatedSettings SystemSetting[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model AdminSession {
+  id        String    @id @default(cuid())
+  adminId   String
+  tokenHash String    @unique
+  csrfToken String
+  ipAddress String
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+model AdminLoginLog {
+  id        String   @id @default(cuid())
+  adminId   String?
+  email     String
+  ipAddress String
+  userAgent String?
+  success   Boolean
+  reason    String?
+  createdAt DateTime @default(now())
+
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId])
+  @@index([createdAt])
+  @@index([ipAddress])
+}
+
+model Client {
+  id              String       @id @default(cuid())
+  name            String
+  email           String       @unique
+  discordId       String?
+  discordTag      String?
+  company         String?
+  notes           String?
+  status          ClientStatus @default(ACTIVE)
+  codexCustomerId String?      @unique
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  licenses License[]
+  orders   CodexOrder[]
+
+  @@index([status])
+  @@index([email])
+}
+
+model Product {
+  id                  String        @id @default(cuid())
+  name                String
+  slug                String        @unique
+  description         String?
+  currentVersion      String        @default("1.0.0")
+  category            String        @default("Script")
+  status              ProductStatus @default(ACTIVE)
+  compatibleResources Json          @default("[]")
+  priceCents          Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  versions   ProductVersion[]
+  manifests  IntegrityManifest[]
+  licenses   License[]
+  activations Activation[]
+  orders     CodexOrder[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model ProductVersion {
+  id         String   @id @default(cuid())
+  productId  String
+  version    String
+  changelog  String?
+  isLatest   Boolean  @default(false)
+  releasedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, version])
+  @@index([productId])
+}
+
+model IntegrityManifest {
+  id           String     @id @default(cuid())
+  productId    String
+  version      String
+  files        Json
+  manifestHash String
+  signature    String
+  signingKeyId String
+  denyPolicy   DenyPolicy @default(STRICT)
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  signingKey SigningKey @relation(fields: [signingKeyId], references: [id])
+
+  @@unique([productId, version])
+  @@index([productId, isActive])
+}
+
+model License {
+  id           String        @id @default(cuid())
+  keyPrefix    String
+  keySuffix    String
+  keyMasked    String
+  keyHmac      String        @unique
+  keyHash      String
+  productId    String
+  clientId     String
+  type         LicenseType   @default(MONTHLY)
+  status       LicenseStatus @default(ACTIVE)
+  maxServers   Int           @default(1)
+  expiresAt    DateTime?
+  notes        String?
+  codexOrderId String?       @unique
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  product        Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  client         Client           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  codexOrder     CodexOrder?      @relation(fields: [codexOrderId], references: [id], onDelete: SetNull)
+  authorizedIps  AuthorizedIp[]
+  activations    Activation[]
+  history        LicenseHistory[]
+  tokens         TemporaryToken[]
+  securityEvents SecurityEvent[]
+
+  @@index([productId])
+  @@index([clientId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model AuthorizedIp {
+  id             String    @id @default(cuid())
+  licenseId      String
+  ipAddress      String
+  label          String?
+  isPrimary      Boolean   @default(false)
+  isActive       Boolean   @default(true)
+  addedByAdminId String?
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+
+  license      License    @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  addedByAdmin AdminUser? @relation(fields: [addedByAdminId], references: [id], onDelete: SetNull)
+
+  @@unique([licenseId, ipAddress])
+  @@index([ipAddress])
+  @@index([licenseId, isActive])
+}
+
+model Activation {
+  id               String           @id @default(cuid())
+  licenseId        String
+  productId        String
+  ipAddress        String
+  serverName       String?
+  serverPort       Int?
+  resourceVersion  String?
+  mtaVersion       String?
+  status           ActivationStatus @default(ONLINE)
+  firstActivatedAt DateTime         @default(now())
+  lastHeartbeatAt  DateTime         @default(now())
+  deactivatedAt    DateTime?
+  tokenJti         String?
+
+  license License @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([licenseId, ipAddress])
+  @@index([ipAddress])
+  @@index([status])
+  @@index([lastHeartbeatAt])
+}
+
+model LicenseHistory {
+  id                 String        @id @default(cuid())
+  licenseId          String
+  action             LicenseAction
+  previousValue      Json?
+  newValue           Json?
+  reason             String?
+  performedByAdminId String?
+  performedByIp      String?
+  createdAt          DateTime      @default(now())
+
+  license          License    @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  performedByAdmin AdminUser? @relation(fields: [performedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([licenseId])
+  @@index([createdAt])
+  @@index([action])
+}
+
+model SigningKey {
+  id                  String           @id
+  algorithm           String           @default("Ed25519")
+  publicKeyPem        String
+  publicKeyHex        String
+  privateKeyEncrypted String
+  status              SigningKeyStatus @default(ACTIVE)
+  createdAt           DateTime         @default(now())
+  rotatedAt           DateTime?
+
+  manifests IntegrityManifest[]
+  tokens    TemporaryToken[]
+
+  @@index([status])
+}
+
+model TemporaryToken {
+  id           String    @id @default(cuid())
+  jti          String    @unique
+  licenseId    String
+  ipAddress    String
+  productSlug  String
+  signingKeyId String
+  nonce        String
+  issuedAt     DateTime  @default(now())
+  expiresAt    DateTime
+  graceUntil   DateTime
+  revokedAt    DateTime?
+
+  license    License    @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  signingKey SigningKey @relation(fields: [signingKeyId], references: [id])
+
+  @@index([licenseId])
+  @@index([expiresAt])
+}
+
+model UsedNonce {
+  nonce     String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model SecurityEvent {
+  id           String            @id @default(cuid())
+  eventType    SecurityEventType
+  severity     SecuritySeverity  @default(MEDIUM)
+  ipAddress    String
+  productSlug  String?
+  licenseId    String?
+  keyHint      String?
+  message      String
+  metadata     Json?
+  resolved     Boolean           @default(false)
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  license    License?   @relation(fields: [licenseId], references: [id], onDelete: SetNull)
+  resolvedBy AdminUser? @relation(fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([eventType])
+  @@index([severity])
+  @@index([ipAddress])
+  @@index([createdAt])
+  @@index([resolved])
+}
+
+model AuditLog {
+  id        String        @id @default(cuid())
+  category  AuditCategory
+  action    String
+  actorType ActorType
+  actorId   String?
+  ipAddress String?
+  targetType String?
+  targetId  String?
+  details   Json?
+  createdAt DateTime      @default(now())
+
+  @@index([category])
+  @@index([createdAt])
+  @@index([actorType])
+}
+
+model SystemSetting {
+  key              String   @id
+  value            Json
+  description      String?
+  updatedByAdminId String?
+  updatedAt        DateTime @updatedAt
+
+  updatedByAdmin AdminUser? @relation(fields: [updatedByAdminId], references: [id], onDelete: SetNull)
+}
+
+model CodexOrder {
+  id              String           @id @default(cuid())
+  externalOrderId String           @unique
+  clientId        String
+  productId       String
+  licenseType     LicenseType
+  amountCents     Int              @default(0)
+  currency        String           @default("USD")
+  status          CodexOrderStatus @default(PENDING)
+  buyerEmail      String
+  rawPayload      Json?
+  provisionedAt   DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  client  Client   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  product Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  license License?
+
+  @@index([clientId])
+  @@index([productId])
+  @@index([status])
+}

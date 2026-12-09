@@ -1,0 +1,12 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "npx prisma generate --schema=backend/prisma/schema.prisma && node -e \"require('fs').cpSync('backend/node_modules/.prisma','node_modules/.prisma',{recursive:true,force:true})\" && npm --prefix frontend install --include=dev && npm --prefix frontend run build"
+  publish = "frontend/dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[server]
+  region = "cmh"
+  size = "small"
