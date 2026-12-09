@@ -9,8 +9,8 @@ services:
     name: santa-security-api
     runtime: node
     plan: free
-    buildCommand: npm --prefix backend ci && npx --prefix backend prisma generate --schema=backend/prisma/schema.prisma && npm --prefix backend run build
-    startCommand: npx --prefix backend prisma migrate deploy --schema=backend/prisma/schema.prisma && npm --prefix backend start
+    buildCommand: cd backend && npm ci --include=dev && npx prisma generate && npm run build
+    startCommand: cd backend && npx prisma migrate deploy && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
